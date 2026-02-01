@@ -1,7 +1,0 @@
-project_id = "zsnfatoqnzybdndzvjwc"
-
-[functions.requests]
-verify_jwt = false
-
-[functions.api-config]
-verify_jwt = false

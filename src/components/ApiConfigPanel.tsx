@@ -1,3 +1,5 @@
+"use client";
+
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
@@ -87,15 +89,20 @@ export default function ApiConfigPanel() {
     setIsCreating(true);
     const apiKey = generateApiKey();
 
+    if (!user) {
+      toast.error("You must be logged in");
+      return;
+    }
+
     const { data, error } = await supabase
       .from("api_configurations")
       .insert({
         name: newConfig.name,
         api_key: apiKey,
         rate_limit: newConfig.rate_limit,
-        created_by: user?.id,
-        permissions: [],
-      })
+        created_by: user.id,
+        permissions: [] as string[],
+      } as any)
       .select()
       .single();
 
