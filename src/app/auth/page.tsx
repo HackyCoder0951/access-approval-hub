@@ -7,9 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Loader2, Shield, AlertCircle, CheckCircle } from "lucide-react";
+import { Loader2, Shield, AlertCircle } from "lucide-react";
 import { z } from "zod";
 
 const authSchema = z.object({
@@ -22,9 +21,8 @@ export default function Auth() {
     const [password, setPassword] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [success, setSuccess] = useState<string | null>(null);
     const router = useRouter();
-    const { signIn, signUp, user } = useAuth();
+    const { signIn, user } = useAuth();
 
     // Redirect if already logged in
     if (user) {
@@ -44,7 +42,6 @@ export default function Auth() {
     const handleSignIn = async (e: React.FormEvent) => {
         e.preventDefault();
         setError(null);
-        setSuccess(null);
 
         if (!validateInput()) return;
 
@@ -62,28 +59,6 @@ export default function Auth() {
             }
         } else {
             router.push("/dashboard");
-        }
-    };
-
-    const handleSignUp = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setError(null);
-        setSuccess(null);
-
-        if (!validateInput()) return;
-
-        setIsLoading(true);
-        const { error } = await signUp(email, password);
-        setIsLoading(false);
-
-        if (error) {
-            if (error.message.includes("already registered")) {
-                setError("This email is already registered. Please sign in instead.");
-            } else {
-                setError(error.message);
-            }
-        } else {
-            setSuccess("Check your email for a confirmation link to complete your registration.");
         }
     };
 
@@ -108,119 +83,52 @@ export default function Auth() {
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <Tabs defaultValue="signin" className="w-full">
-                            <TabsList className="grid w-full grid-cols-2 mb-6">
-                                <TabsTrigger value="signin">Sign In</TabsTrigger>
-                                <TabsTrigger value="signup">Sign Up</TabsTrigger>
-                            </TabsList>
+                        <form onSubmit={handleSignIn} className="space-y-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="signin-email">Email</Label>
+                                <Input
+                                    id="signin-email"
+                                    type="email"
+                                    placeholder="admin@example.com"
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                    required
+                                    autoComplete="email"
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="signin-password">Password</Label>
+                                <Input
+                                    id="signin-password"
+                                    type="password"
+                                    placeholder="••••••••"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    required
+                                    autoComplete="current-password"
+                                />
+                            </div>
 
-                            <TabsContent value="signin">
-                                <form onSubmit={handleSignIn} className="space-y-4">
-                                    <div className="space-y-2">
-                                        <Label htmlFor="signin-email">Email</Label>
-                                        <Input
-                                            id="signin-email"
-                                            type="email"
-                                            placeholder="admin@example.com"
-                                            value={email}
-                                            onChange={(e) => setEmail(e.target.value)}
-                                            required
-                                            autoComplete="email"
-                                        />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="signin-password">Password</Label>
-                                        <Input
-                                            id="signin-password"
-                                            type="password"
-                                            placeholder="••••••••"
-                                            value={password}
-                                            onChange={(e) => setPassword(e.target.value)}
-                                            required
-                                            autoComplete="current-password"
-                                        />
-                                    </div>
+                            {error && (
+                                <Alert variant="destructive" className="animate-fade-in">
+                                    <AlertCircle className="h-4 w-4" />
+                                    <AlertDescription>{error}</AlertDescription>
+                                </Alert>
+                            )}
 
-                                    {error && (
-                                        <Alert variant="destructive" className="animate-fade-in">
-                                            <AlertCircle className="h-4 w-4" />
-                                            <AlertDescription>{error}</AlertDescription>
-                                        </Alert>
-                                    )}
-
-                                    <Button type="submit" className="w-full" disabled={isLoading}>
-                                        {isLoading ? (
-                                            <>
-                                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                Signing in...
-                                            </>
-                                        ) : (
-                                            "Sign In"
-                                        )}
-                                    </Button>
-                                </form>
-                            </TabsContent>
-
-                            <TabsContent value="signup">
-                                <form onSubmit={handleSignUp} className="space-y-4">
-                                    <div className="space-y-2">
-                                        <Label htmlFor="signup-email">Email</Label>
-                                        <Input
-                                            id="signup-email"
-                                            type="email"
-                                            placeholder="admin@example.com"
-                                            value={email}
-                                            onChange={(e) => setEmail(e.target.value)}
-                                            required
-                                            autoComplete="email"
-                                        />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="signup-password">Password</Label>
-                                        <Input
-                                            id="signup-password"
-                                            type="password"
-                                            placeholder="••••••••"
-                                            value={password}
-                                            onChange={(e) => setPassword(e.target.value)}
-                                            required
-                                            autoComplete="new-password"
-                                        />
-                                    </div>
-
-                                    {error && (
-                                        <Alert variant="destructive" className="animate-fade-in">
-                                            <AlertCircle className="h-4 w-4" />
-                                            <AlertDescription>{error}</AlertDescription>
-                                        </Alert>
-                                    )}
-
-                                    {success && (
-                                        <Alert className="animate-fade-in border-success/30 bg-success/10">
-                                            <CheckCircle className="h-4 w-4 text-success" />
-                                            <AlertDescription className="text-success">{success}</AlertDescription>
-                                        </Alert>
-                                    )}
-
-                                    <Button type="submit" className="w-full" disabled={isLoading}>
-                                        {isLoading ? (
-                                            <>
-                                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                Creating account...
-                                            </>
-                                        ) : (
-                                            "Create Account"
-                                        )}
-                                    </Button>
-                                </form>
-                            </TabsContent>
-                        </Tabs>
+                            <Button type="submit" className="w-full" disabled={isLoading}>
+                                {isLoading ? (
+                                    <>
+                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                        Signing in...
+                                    </>
+                                ) : (
+                                    "Sign In"
+                                )}
+                            </Button>
+                        </form>
                     </CardContent>
                 </Card>
-
-                <p className="text-center text-sm text-muted-foreground mt-6">
-                    First user to sign up becomes admin
-                </p>
             </div>
         </div>
     );
