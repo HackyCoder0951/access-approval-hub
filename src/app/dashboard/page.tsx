@@ -3,13 +3,30 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
 import {
     Shield,
     LogOut,
@@ -20,31 +37,33 @@ import {
     XCircle,
     RefreshCw,
     Eye,
+    ChevronDown,
 } from "lucide-react";
 import RequestModal from "@/components/RequestModal";
 import ApiConfigPanel from "@/components/ApiConfigPanel";
-
-type RequestStatus = "Pending" | "Approved" | "Rejected";
-
-interface ApiRequest {
-    id: string;
-    email: string;
-    reason: string | null;
-    metadata: Record<string, unknown>;
-    status: RequestStatus;
-    created_at: string;
-    updated_at: string;
-    reviewed_by: string | null;
-    reviewed_at: string | null;
-}
+import { getRequests, updateRequestStatus } from "@/actions/request-actions";
+import { EarlyAccessRequest, EarlyAccessStatus } from "@/types";
 
 export default function Dashboard() {
     const { user, isLoading: authLoading, isAdmin, signOut } = useAuth();
     const router = useRouter();
-    const [requests, setRequests] = useState<ApiRequest[]>([]);
+    const [requests, setRequests] = useState<EarlyAccessRequest[]>([]);
     const [isLoading, setIsLoading] = useState(true);
-    const [selectedRequest, setSelectedRequest] = useState<ApiRequest | null>(null);
+    const [selectedRequest, setSelectedRequest] = useState<EarlyAccessRequest | null>(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
+
+    // Confirmation Dialog State
+    const [confirmState, setConfirmState] = useState<{
+        open: boolean;
+        title: string;
+        description: string;
+        action: () => Promise<void>;
+    }>({
+        open: false,
+        title: "",
+        description: "",
+        action: async () => { },
+    });
 
     useEffect(() => {
         if (!authLoading && !user) {
@@ -56,22 +75,17 @@ export default function Dashboard() {
         if (user && isAdmin) {
             fetchRequests();
         } else if (user && !isAdmin && !authLoading) {
-            setIsLoading(false);
+            setIsLoading(false); // Stop loading if checked and not admin
         }
     }, [user, isAdmin, authLoading]);
 
     const fetchRequests = async () => {
         setIsLoading(true);
-        const { data, error } = await supabase
-            .from("api_requests")
-            .select("*")
-            .order("created_at", { ascending: false });
-
-        if (error) {
-            toast.error("Failed to fetch requests");
-            console.error(error);
+        const res = await getRequests();
+        if (res.success) {
+            setRequests(res.data);
         } else {
-            setRequests(data as ApiRequest[]);
+            toast.error("Failed to fetch requests: " + res.error);
         }
         setIsLoading(false);
     };
@@ -83,29 +97,36 @@ export default function Dashboard() {
         toast.success("Requests refreshed");
     };
 
-    const handleStatusUpdate = async (id: string, status: RequestStatus) => {
-        const { error } = await supabase
-            .from("api_requests")
-            .update({
-                status,
-                reviewed_by: user?.id,
-                reviewed_at: new Date().toISOString(),
-            })
-            .eq("id", id);
+    const confirmStatusUpdate = (id: string, status: 'pending' | 'granted' | 'rejected') => {
+        setConfirmState({
+            open: true,
+            title: `Confirm Update`,
+            description: `Are you sure you want to change the status to ${status}?`,
+            action: async () => {
+                await handleStatusUpdate(id, status);
+                setConfirmState(prev => ({ ...prev, open: false }));
+            },
+        });
+    };
 
-        if (error) {
-            toast.error("Failed to update request");
-            console.error(error);
-        } else {
-            toast.success(`Request ${status.toLowerCase()}`);
+    const handleStatusUpdate = async (id: string, status: 'pending' | 'granted' | 'rejected') => {
+        const res = await updateRequestStatus(id, status);
+
+        if (res.success) {
+            toast.success(`Request ${status}`);
             setRequests((prev) =>
                 prev.map((req) =>
-                    req.id === id
-                        ? { ...req, status, reviewed_by: user?.id ?? null, reviewed_at: new Date().toISOString() }
+                    req._id === id
+                        ? { ...req, status }
                         : req
                 )
             );
-            setSelectedRequest(null);
+            // Don't close the modal, just update the selected request if it matches
+            if (selectedRequest && selectedRequest._id === id) {
+                setSelectedRequest({ ...selectedRequest, status });
+            }
+        } else {
+            toast.error("Failed to update request: " + res.error);
         }
     };
 
@@ -114,7 +135,7 @@ export default function Dashboard() {
         router.push("/auth");
     };
 
-    if (authLoading || isLoading) {
+    if (authLoading || (isAdmin && isLoading)) {
         return <DashboardSkeleton />;
     }
 
@@ -141,9 +162,9 @@ export default function Dashboard() {
 
     const stats = {
         total: requests.length,
-        pending: requests.filter((r) => r.status === "Pending").length,
-        approved: requests.filter((r) => r.status === "Approved").length,
-        rejected: requests.filter((r) => r.status === "Rejected").length,
+        pending: requests.filter((r) => r.status === "pending").length,
+        granted: requests.filter((r) => r.status === "granted").length,
+        rejected: requests.filter((r) => r.status === "rejected").length,
     };
 
     return (
@@ -183,8 +204,8 @@ export default function Dashboard() {
                         variant="pending"
                     />
                     <StatCard
-                        title="Approved"
-                        value={stats.approved}
+                        title="Granted"
+                        value={stats.granted}
                         icon={<CheckCircle className="h-4 w-4" />}
                         variant="success"
                     />
@@ -224,6 +245,7 @@ export default function Dashboard() {
                         <RequestsTable
                             requests={requests}
                             onView={setSelectedRequest}
+                            onStatusUpdate={(id, status) => Promise.resolve(confirmStatusUpdate(id, status))}
                         />
                     </TabsContent>
 
@@ -233,13 +255,29 @@ export default function Dashboard() {
                 </Tabs>
             </main>
 
-            {/* Request Detail Modal */}
             <RequestModal
                 request={selectedRequest}
                 onClose={() => setSelectedRequest(null)}
-                onApprove={(id) => handleStatusUpdate(id, "Approved")}
-                onReject={(id) => handleStatusUpdate(id, "Rejected")}
+                onApprove={(id) => Promise.resolve(confirmStatusUpdate(id, "granted"))}
+                onReject={(id) => Promise.resolve(confirmStatusUpdate(id, "rejected"))}
+                onStatusUpdate={(id, status) => confirmStatusUpdate(id, status)}
             />
+
+            {/* Confirmation Dialog */}
+            <AlertDialog open={confirmState.open} onOpenChange={(open) => setConfirmState(p => ({ ...p, open }))}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{confirmState.title}</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {confirmState.description}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={confirmState.action}>Confirm</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }
@@ -289,9 +327,11 @@ function StatCard({
 function RequestsTable({
     requests,
     onView,
+    onStatusUpdate,
 }: {
-    requests: ApiRequest[];
-    onView: (request: ApiRequest) => void;
+    requests: EarlyAccessRequest[];
+    onView: (request: EarlyAccessRequest) => void;
+    onStatusUpdate: (id: string, status: EarlyAccessStatus) => Promise<void>;
 }) {
     if (requests.length === 0) {
         return (
@@ -334,22 +374,25 @@ function RequestsTable({
                     <tbody>
                         {requests.map((request, index) => (
                             <tr
-                                key={request.id}
+                                key={request._id || index}
                                 className="border-b last:border-0 hover:bg-muted/30 transition-colors animate-fade-in"
                                 style={{ animationDelay: `${index * 50}ms` }}
                             >
                                 <td className="px-4 py-3 text-sm">{index + 1}</td>
                                 <td className="px-4 py-3">
                                     <code className="text-xs bg-muted px-2 py-1 rounded font-mono">
-                                        {request.id.slice(0, 8)}...
+                                        {(request._id || "").slice(0, 8)}...
                                     </code>
                                 </td>
                                 <td className="px-4 py-3 text-sm">{request.email}</td>
                                 <td className="px-4 py-3">
-                                    <StatusBadge status={request.status} />
+                                    <StatusBadge
+                                        status={request.status}
+                                        onUpdate={(status) => onStatusUpdate(request._id, status)}
+                                    />
                                 </td>
                                 <td className="px-4 py-3 text-sm text-muted-foreground">
-                                    {new Date(request.created_at).toLocaleDateString()}
+                                    {request.createdAt ? new Date(request.createdAt).toLocaleDateString() : 'N/A'}
                                 </td>
                                 <td className="px-4 py-3 text-right">
                                     <Button
@@ -371,7 +414,7 @@ function RequestsTable({
             <div className="grid gap-4 md:hidden">
                 {requests.map((request, index) => (
                     <Card
-                        key={request.id}
+                        key={request._id || index}
                         className="animate-fade-in"
                         style={{ animationDelay: `${index * 50}ms` }}
                     >
@@ -380,13 +423,16 @@ function RequestsTable({
                                 <div>
                                     <p className="font-medium text-sm">{request.email}</p>
                                     <code className="text-xs text-muted-foreground font-mono">
-                                        {request.id.slice(0, 8)}...
+                                        {(request._id || "").slice(0, 8)}...
                                     </code>
                                 </div>
-                                <StatusBadge status={request.status} />
+                                <StatusBadge
+                                    status={request.status}
+                                    onUpdate={(status) => onStatusUpdate(request._id, status)}
+                                />
                             </div>
                             <div className="flex items-center justify-between text-sm text-muted-foreground">
-                                <span>{new Date(request.created_at).toLocaleDateString()}</span>
+                                <span>{request.createdAt ? new Date(request.createdAt).toLocaleDateString() : 'N/A'}</span>
                                 <Button
                                     variant="outline"
                                     size="sm"
@@ -404,17 +450,42 @@ function RequestsTable({
     );
 }
 
-function StatusBadge({ status }: { status: RequestStatus }) {
+function StatusBadge({
+    status,
+    onUpdate
+}: {
+    status: EarlyAccessStatus;
+    onUpdate: (status: EarlyAccessStatus) => void;
+}) {
     const variants = {
-        Pending: "bg-pending/15 text-pending border-pending/30",
-        Approved: "bg-success/15 text-success border-success/30",
-        Rejected: "bg-destructive/15 text-destructive border-destructive/30",
+        pending: "bg-pending/15 text-pending border-pending/30 hover:bg-pending/25",
+        granted: "bg-success/15 text-success border-success/30 hover:bg-success/25",
+        rejected: "bg-destructive/15 text-destructive border-destructive/30 hover:bg-destructive/25",
     };
 
     return (
-        <Badge variant="outline" className={variants[status]}>
-            {status}
-        </Badge>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Badge
+                    variant="outline"
+                    className={`${variants[status]} cursor-pointer gap-1 pr-1.5`}
+                >
+                    {status}
+                    <ChevronDown className="h-3 w-3 opacity-50" />
+                </Badge>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+                <DropdownMenuItem onClick={() => onUpdate('pending')}>
+                    Pending
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onUpdate('granted')}>
+                    Granted
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onUpdate('rejected')}>
+                    Rejected
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 
