@@ -43,6 +43,8 @@ import RequestModal from "@/components/RequestModal";
 import ApiConfigPanel from "@/components/ApiConfigPanel";
 import { getRequests, updateRequestStatus } from "@/actions/request-actions";
 import { EarlyAccessRequest, EarlyAccessStatus } from "@/types";
+import MFASetup from "@/components/MFASetup";
+import { supabase } from "@/integrations/supabase/client";
 
 export default function Dashboard() {
     const { user, isLoading: authLoading, isAdmin, signOut } = useAuth();
@@ -51,6 +53,7 @@ export default function Dashboard() {
     const [isLoading, setIsLoading] = useState(true);
     const [selectedRequest, setSelectedRequest] = useState<EarlyAccessRequest | null>(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [requiresMFA, setRequiresMFA] = useState(false);
 
     // Confirmation Dialog State
     const [confirmState, setConfirmState] = useState<{
@@ -78,6 +81,17 @@ export default function Dashboard() {
             setIsLoading(false); // Stop loading if checked and not admin
         }
     }, [user, isAdmin, authLoading]);
+
+    useEffect(() => {
+        // Check Authenticator Assurance Level to suggest enabling MFA
+        const checkAAL = async () => {
+            const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+            if (!error) {
+                setRequiresMFA(data.currentLevel !== "aal2");
+            }
+        };
+        if (user) checkAAL();
+    }, [user]);
 
     const fetchRequests = async () => {
         setIsLoading(true);
@@ -189,6 +203,11 @@ export default function Dashboard() {
             </header>
 
             <main className="admin-container py-8">
+                {requiresMFA && (
+                    <div className="mb-6">
+                        <MFASetup />
+                    </div>
+                )}
                 {/* Stats Cards */}
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-8">
                     <StatCard
